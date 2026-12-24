@@ -1,0 +1,6 @@
+{
+  "name": "StudyLens",
+  "description": "Personal AI teacher for students (Classes 1-12) that turns textbook photos into explanations, diagrams, blueprints, key ideas, worksheets, and interactive quizzes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

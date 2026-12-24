@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">StudyLens</string>
+    <string name="tagline">Your personal AI teacher, ready 24/7</string>
+    <string name="welcome_title">Understand every chapter deeply</string>
+    <string name="welcome_subtitle">Snap textbook pages to unlock clear explanations, visual diagrams, blueprints, and practice tests tailored to your class.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="help_me_understand">HELP ME UNDERSTAND</string>
+    <string name="explain_this_diagram">Explain this diagram</string>
+    <string name="what_study_next">What should I study next?</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_scan">Scan</string>
+    <string name="nav_library">Chapters</string>
+    <string name="nav_progress">Progress</string>
+    <string name="nav_settings">Settings</string>
+    <string name="cd_app_logo">StudyLens app illustration</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_empty_chapters">No chapters uploaded yet</string>
+    <string name="cd_scanner_guide">Guide showing how to frame a textbook page</string>
+</resources>

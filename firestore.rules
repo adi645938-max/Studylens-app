@@ -1,0 +1,225 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidStudentProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.age is int && data.age >= 5 && data.age <= 25 &&
+        data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 30 &&
+        data.academicBand in ['Primary', 'Middle School', 'Secondary', 'Senior Secondary'] &&
+        data.board in ['CBSE', 'ICSE', 'State Board', 'General'] &&
+        data.subjects is list && data.subjects.size() <= 15 &&
+        (data.subjects.size() == 0 || data.subjects[0] is string) &&
+        data.preferredLanguage in ['English', 'Hinglish'] &&
+        data.difficultyPreference in ['Easy', 'Medium', 'Hard', 'Exam level', 'Challenge level'] &&
+        data.onboardingDone is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChapter(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 30 &&
+        data.board is string && data.board.size() >= 1 && data.board.size() <= 40 &&
+        data.language in ['English', 'Hinglish'] &&
+        data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 30 &&
+        data.status in ['ready', 'needs_pages', 'error'] &&
+        (!('qualityWarning' in data) || (data.qualityWarning is string && data.qualityWarning.size() <= 1500)) &&
+        (!('missingPageHint' in data) || (data.missingPageHint is string && data.missingPageHint.size() <= 1500)) &&
+        data.saved is bool &&
+        data.completed is bool &&
+        data.masteryPercent is int && data.masteryPercent >= 0 && data.masteryPercent <= 100 &&
+        data.extractedText is string && data.extractedText.size() <= 60000 &&
+        data.extractedEquations is list && data.extractedEquations.size() <= 80 &&
+        (data.extractedEquations.size() == 0 || data.extractedEquations[0] is string) &&
+        data.extractedTables is list && data.extractedTables.size() <= 30 &&
+        (data.extractedTables.size() == 0 || data.extractedTables[0] is string) &&
+        data.extractedHeadings is list && data.extractedHeadings.size() <= 60 &&
+        (data.extractedHeadings.size() == 0 || data.extractedHeadings[0] is string) &&
+        (!('explanationEn' in data) || data.explanationEn is map) &&
+        (!('explanationHi' in data) || data.explanationHi is map) &&
+        (!('keyIdeas' in data) || data.keyIdeas is map) &&
+        (!('diagrams' in data) || (data.diagrams is list && data.diagrams.size() <= 12)) &&
+        (!('blueprint' in data) || data.blueprint is map) &&
+        data.understoodConcepts is list && data.understoodConcepts.size() <= 120 &&
+        (data.understoodConcepts.size() == 0 || data.understoodConcepts[0] is string) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorksheet(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.chapterId is string && isValidId(data.chapterId) &&
+        data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 180 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.difficulty in ['Easy', 'Medium', 'Hard', 'Exam level', 'Challenge level'] &&
+        data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 50 &&
+        data.formats is list && data.formats.size() >= 1 && data.formats.size() <= 15 &&
+        (data.formats.size() == 0 || data.formats[0] is string) &&
+        data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 50 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTestAttempt(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.chapterId is string && isValidId(data.chapterId) &&
+        data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 180 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.worksheetId is string && data.worksheetId.size() <= 128 &&
+        data.mode in ['mcq_test', 'worksheet'] &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50 &&
+        data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 50 &&
+        data.incorrectCount is int && data.incorrectCount >= 0 && data.incorrectCount <= 50 &&
+        data.unattemptedCount is int && data.unattemptedCount >= 0 && data.unattemptedCount <= 50 &&
+        data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100 &&
+        data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 36000 &&
+        data.topicScores is map &&
+        data.weakTopics is list && data.weakTopics.size() <= 30 &&
+        (data.weakTopics.size() == 0 || data.weakTopics[0] is string) &&
+        data.evaluations is list && data.evaluations.size() <= 50 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.chapterId is string && data.chapterId.size() <= 128 &&
+        data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 180 &&
+        data.topicName is string && data.topicName.size() >= 1 && data.topicName.size() <= 160 &&
+        data.mode in ['Simple', 'Conceptual', 'Exam', 'Diagram'] &&
+        data.messages is list && data.messages.size() <= 80 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- User-Scoped Subcollections ---
+    match /users/{userId}/profile/{profileId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(profileId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(profileId) &&
+        incoming().keys().hasAll(['userId', 'name', 'age', 'gradeLevel', 'academicBand', 'board', 'subjects', 'preferredLanguage', 'difficultyPreference', 'onboardingDone', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'age', 'gradeLevel', 'academicBand', 'board', 'subjects', 'preferredLanguage', 'difficultyPreference', 'onboardingDone', 'createdAt', 'updatedAt']) &&
+        isValidStudentProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(profileId) &&
+        isValidStudentProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age', 'gradeLevel', 'academicBand', 'board', 'subjects', 'preferredLanguage', 'difficultyPreference', 'onboardingDone', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(profileId);
+    }
+
+    match /users/{userId}/chapters/{chapterId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(chapterId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(chapterId) &&
+        incoming().keys().hasAll(['userId', 'title', 'subject', 'gradeLevel', 'board', 'language', 'pageCount', 'status', 'saved', 'completed', 'masteryPercent', 'extractedText', 'extractedEquations', 'extractedTables', 'extractedHeadings', 'understoodConcepts', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'subject', 'gradeLevel', 'board', 'language', 'pageCount', 'status', 'qualityWarning', 'missingPageHint', 'saved', 'completed', 'masteryPercent', 'extractedText', 'extractedEquations', 'extractedTables', 'extractedHeadings', 'explanationEn', 'explanationHi', 'keyIdeas', 'diagrams', 'blueprint', 'understoodConcepts', 'createdAt', 'updatedAt']) &&
+        isValidChapter(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(chapterId) &&
+        isValidChapter(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'status', 'qualityWarning', 'missingPageHint', 'saved', 'completed', 'masteryPercent', 'explanationEn', 'explanationHi', 'keyIdeas', 'diagrams', 'blueprint', 'understoodConcepts', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(chapterId);
+    }
+
+    match /users/{userId}/worksheets/{worksheetId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(worksheetId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(worksheetId) &&
+        incoming().keys().hasAll(['userId', 'chapterId', 'chapterTitle', 'subject', 'difficulty', 'questionCount', 'formats', 'questions', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'chapterId', 'chapterTitle', 'subject', 'difficulty', 'questionCount', 'formats', 'questions', 'createdAt', 'updatedAt']) &&
+        isValidWorksheet(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(worksheetId) &&
+        isValidWorksheet(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['questions', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(worksheetId);
+    }
+
+    match /users/{userId}/testAttempts/{attemptId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(attemptId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(attemptId) &&
+        incoming().keys().hasAll(['userId', 'chapterId', 'chapterTitle', 'subject', 'worksheetId', 'mode', 'totalQuestions', 'correctCount', 'incorrectCount', 'unattemptedCount', 'scorePercent', 'elapsedSeconds', 'topicScores', 'weakTopics', 'evaluations', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'chapterId', 'chapterTitle', 'subject', 'worksheetId', 'mode', 'totalQuestions', 'correctCount', 'incorrectCount', 'unattemptedCount', 'scorePercent', 'elapsedSeconds', 'topicScores', 'weakTopics', 'evaluations', 'createdAt', 'updatedAt']) &&
+        isValidTestAttempt(incoming(), userId);
+
+      allow update: if false; // Test attempts are immutable audit records
+      allow delete: if isOwner(userId) && isValidId(attemptId);
+    }
+
+    match /users/{userId}/conversations/{conversationId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(conversationId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(conversationId) &&
+        incoming().keys().hasAll(['userId', 'chapterId', 'chapterTitle', 'topicName', 'mode', 'messages', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'chapterId', 'chapterTitle', 'topicName', 'mode', 'messages', 'createdAt', 'updatedAt']) &&
+        isValidConversation(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'messages', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(conversationId);
+    }
+  }
+}

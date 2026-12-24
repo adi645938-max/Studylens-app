@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Academic personalization profile for a student user. Prepared for future Teacher App integration via role-isolated collections.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Student display name" },
+        "age": { "type": "integer", "description": "Student age (5-25)" },
+        "gradeLevel": { "type": "string", "description": "Class 1 through Class 12" },
+        "academicBand": { "type": "string", "enum": ["Primary", "Middle School", "Secondary", "Senior Secondary"] },
+        "board": { "type": "string", "enum": ["CBSE", "ICSE", "State Board", "General"] },
+        "subjects": { "type": "array", "description": "Selected academic subjects (max 15)" },
+        "preferredLanguage": { "type": "string", "enum": ["English", "Hinglish"] },
+        "difficultyPreference": { "type": "string", "enum": ["Easy", "Medium", "Hard", "Exam level", "Challenge level"] },
+        "onboardingDone": { "type": "boolean", "description": "Whether student completed initial setup" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "age", "gradeLevel", "academicBand", "board", "subjects", "preferredLanguage", "difficultyPreference", "onboardingDone", "createdAt", "updatedAt"]
+    },
+    "ChapterRecord": {
+      "title": "ChapterRecord",
+      "description": "Uploaded textbook chapter with extracted OCR data, English/Hinglish explanations, structured visual diagrams, concept blueprint, and key ideas.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "gradeLevel": { "type": "string" },
+        "board": { "type": "string" },
+        "language": { "type": "string", "enum": ["English", "Hinglish"] },
+        "pageCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ready", "needs_pages", "error"] },
+        "qualityWarning": { "type": "string" },
+        "missingPageHint": { "type": "string" },
+        "saved": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "masteryPercent": { "type": "integer" },
+        "extractedText": { "type": "string" },
+        "extractedEquations": { "type": "array" },
+        "extractedTables": { "type": "array" },
+        "extractedHeadings": { "type": "array" },
+        "explanationEn": { "type": "object" },
+        "explanationHi": { "type": "object" },
+        "keyIdeas": { "type": "object" },
+        "diagrams": { "type": "array" },
+        "blueprint": { "type": "object" },
+        "understoodConcepts": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "gradeLevel", "board", "language", "pageCount", "status", "saved", "completed", "masteryPercent", "extractedText", "extractedEquations", "extractedTables", "extractedHeadings", "understoodConcepts", "createdAt", "updatedAt"]
+    },
+    "WorksheetRecord": {
+      "title": "WorksheetRecord",
+      "description": "AI-generated practice worksheet tied to a specific uploaded chapter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "chapterTitle": { "type": "string" },
+        "subject": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "questionCount": { "type": "integer" },
+        "formats": { "type": "array" },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chapterId", "chapterTitle", "subject", "difficulty", "questionCount", "formats", "questions", "createdAt", "updatedAt"]
+    },
+    "TestAttemptRecord": {
+      "title": "TestAttemptRecord",
+      "description": "Completed MCQ test or evaluated worksheet attempt with topic-level analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "chapterTitle": { "type": "string" },
+        "subject": { "type": "string" },
+        "worksheetId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["mcq_test", "worksheet"] },
+        "totalQuestions": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "incorrectCount": { "type": "integer" },
+        "unattemptedCount": { "type": "integer" },
+        "scorePercent": { "type": "integer" },
+        "elapsedSeconds": { "type": "integer" },
+        "topicScores": { "type": "object" },
+        "weakTopics": { "type": "array" },
+        "evaluations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chapterId", "chapterTitle", "subject", "worksheetId", "mode", "totalQuestions", "correctCount", "incorrectCount", "unattemptedCount", "scorePercent", "elapsedSeconds", "topicScores", "weakTopics", "evaluations", "createdAt", "updatedAt"]
+    },
+    "TutorConversationRecord": {
+      "title": "TutorConversationRecord",
+      "description": "Saved Understanding Mode or Explain This Diagram conversation with the AI personal teacher.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "chapterTitle": { "type": "string" },
+        "topicName": { "type": "string" },
+        "mode": { "type": "string", "enum": ["Simple", "Conceptual", "Exam", "Diagram"] },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "chapterId", "chapterTitle", "topicName", "mode", "messages", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Student academic profile document (document ID 'main')"
+    },
+    "/users/{userId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/ChapterRecord" },
+      "description": "Student's processed textbook chapters and generated learning packages"
+    },
+    "/users/{userId}/worksheets/{worksheetId}": {
+      "schema": { "$ref": "#/entities/WorksheetRecord" },
+      "description": "Generated practice worksheets and MCQ sets for each chapter"
+    },
+    "/users/{userId}/testAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/TestAttemptRecord" },
+      "description": "Submitted MCQ tests and evaluated worksheet results"
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/TutorConversationRecord" },
+      "description": "Personal AI Tutor and diagram explanation threads"
+    }
+  }
+}
