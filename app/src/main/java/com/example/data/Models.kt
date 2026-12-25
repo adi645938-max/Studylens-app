@@ -1,16 +1,13 @@
 package com.example.data
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+
+const val LOCAL_STUDENT_ID = "local_student"
 
 @Keep
-@IgnoreExtraProperties
 data class StudentProfile(
-    @DocumentId val id: String = "main",
-    val userId: String = "",
+    val id: String = "main",
+    val userId: String = LOCAL_STUDENT_ID,
     val name: String = "",
     val age: Int = 14,
     val gradeLevel: String = "Class 9",
@@ -20,8 +17,8 @@ data class StudentProfile(
     val preferredLanguage: String = "English",
     val difficultyPreference: String = "Medium",
     val onboardingDone: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
 )
 
 object AcademicCatalog {
@@ -66,7 +63,6 @@ object AcademicCatalog {
 }
 
 @Keep
-@IgnoreExtraProperties
 data class ChapterExplanation(
     val introduction: String = "",
     val learningObjectives: List<String> = emptyList(),
@@ -81,7 +77,6 @@ data class ChapterExplanation(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class TopicExplanation(
     val heading: String = "",
     val summary: String = "",
@@ -91,7 +86,6 @@ data class TopicExplanation(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class TermDefinition(
     val term: String = "",
     val meaning: String = "",
@@ -99,7 +93,6 @@ data class TermDefinition(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class KeyIdeasSection(
     val essentialConcepts: List<String> = emptyList(),
     val supportingConcepts: List<String> = emptyList(),
@@ -113,7 +106,6 @@ data class KeyIdeasSection(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class FormulaItem(
     val name: String = "",
     val expression: String = "",
@@ -121,7 +113,6 @@ data class FormulaItem(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class ComparisonItem(
     val conceptA: String = "",
     val conceptB: String = "",
@@ -129,14 +120,12 @@ data class ComparisonItem(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class QaPoint(
     val question: String = "",
     val answerPoints: String = "",
 )
 
 @Keep
-@IgnoreExtraProperties
 data class DiagramNode(
     val id: String = "",
     val label: String = "",
@@ -147,7 +136,6 @@ data class DiagramNode(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class DiagramConnection(
     val fromId: String = "",
     val toId: String = "",
@@ -155,7 +143,6 @@ data class DiagramConnection(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class EducationalDiagram(
     val diagramId: String = "",
     val title: String = "",
@@ -168,7 +155,6 @@ data class EducationalDiagram(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class BlueprintBranch(
     val branchId: String = "",
     val title: String = "",
@@ -182,7 +168,6 @@ data class BlueprintBranch(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class ChapterBlueprint(
     val centralTopic: String = "",
     val overview: String = "",
@@ -190,10 +175,9 @@ data class ChapterBlueprint(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class ChapterRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = LOCAL_STUDENT_ID,
     val title: String = "",
     val subject: String = "",
     val gradeLevel: String = "",
@@ -216,12 +200,11 @@ data class ChapterRecord(
     val diagrams: List<EducationalDiagram> = emptyList(),
     val blueprint: ChapterBlueprint? = null,
     val understoodConcepts: List<String> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
 )
 
 @Keep
-@IgnoreExtraProperties
 data class WorksheetQuestion(
     val questionId: String = "",
     val format: String = "Single MCQ",
@@ -236,10 +219,9 @@ data class WorksheetQuestion(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class WorksheetRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = LOCAL_STUDENT_ID,
     val chapterId: String = "",
     val chapterTitle: String = "",
     val subject: String = "",
@@ -247,12 +229,11 @@ data class WorksheetRecord(
     val questionCount: Int = 5,
     val formats: List<String> = listOf("Single MCQ"),
     val questions: List<WorksheetQuestion> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
 )
 
 @Keep
-@IgnoreExtraProperties
 data class AnswerEvaluation(
     val questionId: String = "",
     val prompt: String = "",
@@ -268,10 +249,9 @@ data class AnswerEvaluation(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class TestAttemptRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = LOCAL_STUDENT_ID,
     val chapterId: String = "",
     val chapterTitle: String = "",
     val subject: String = "",
@@ -286,12 +266,11 @@ data class TestAttemptRecord(
     val topicScores: Map<String, Int> = emptyMap(),
     val weakTopics: List<String> = emptyList(),
     val evaluations: List<AnswerEvaluation> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
 )
 
 @Keep
-@IgnoreExtraProperties
 data class TutorMessage(
     val role: String = "user", // user, model
     val text: String = "",
@@ -299,17 +278,16 @@ data class TutorMessage(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class TutorConversationRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = LOCAL_STUDENT_ID,
     val chapterId: String = "",
     val chapterTitle: String = "",
     val topicName: String = "",
     val mode: String = "Simple", // Simple, Conceptual, Exam, Diagram
     val messages: List<TutorMessage> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
 )
 
 data class ScannedPage(

@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -60,8 +58,6 @@ import com.example.ui.components.StudyCard
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.EmeraldSuccess
-import com.example.ui.theme.RoseContainer
-import com.example.ui.theme.RoseAlert
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -238,12 +234,10 @@ fun ProgressDashboardScreen(
 @Composable
 fun SettingsScreen(
     profile: StudentProfile,
-    userEmail: String,
     darkModeOverride: Boolean?,
     onDarkModeChange: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
     onEditProfile: () -> Unit,
-    onSignOut: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -274,7 +268,7 @@ fun SettingsScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.name.ifBlank { "Student" }, style = MaterialTheme.typography.titleMedium)
-                        Text(userEmail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${profile.age} years • ${profile.academicBand}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(4.dp))
                         PillBadge("${profile.gradeLevel} • ${profile.board}")
                     }
@@ -336,27 +330,10 @@ fun SettingsScreen(
                     Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column(modifier = Modifier.weight(1f)) {
                         Text("StudyLens Student Edition", style = MaterialTheme.typography.titleSmall)
-                        Text("Data isolated per student account. Ready for future Teacher App integration.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Saved privately on this device. No sign-in required.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-
-            Button(
-                onClick = onSignOut,
-                shape = RoundedCornerShape(14.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = RoseContainer,
-                    contentColor = RoseAlert
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("sign_out_button")
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign Out", fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.height(16.dp))
         }

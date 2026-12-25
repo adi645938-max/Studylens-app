@@ -17,6 +17,7 @@ import com.example.ai.QuestionGenerationEngine
 import com.example.data.AnswerEvaluation
 import com.example.data.ChapterRecord
 import com.example.data.EducationalDiagram
+import com.example.data.LOCAL_STUDENT_ID
 import com.example.data.ScanPageProcessor
 import com.example.data.ScannedPage
 import com.example.data.StudentProfile
@@ -26,7 +27,6 @@ import com.example.data.TutorConversationRecord
 import com.example.data.TutorMessage
 import com.example.data.WorksheetQuestion
 import com.example.data.WorksheetRecord
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,7 +79,7 @@ data class AssessmentUiState(
 
 class StudyLensViewModel(
     private val repository: StudyLensRepository,
-    private val userId: String,
+    private val userId: String = LOCAL_STUDENT_ID,
     private val docEngine: DocumentUnderstandingEngine = DocumentUnderstandingEngine(),
     private val explanationEngine: ChapterExplanationEngine = ChapterExplanationEngine(),
     private val keyIdeasEngine: KeyIdeasEngine = KeyIdeasEngine(),
@@ -91,51 +91,43 @@ class StudyLensViewModel(
     private val analyticsEngine: LearningAnalyticsEngine = LearningAnalyticsEngine(),
 ) : ViewModel() {
 
-    private fun Throwable.unwrapFirestoreErrorOrRethrow(): Throwable {
-        val fs = generateSequence(this) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (fs == null && this is CancellationException) throw this
-        return fs ?: this
-    }
-
     val profileState: StateFlow<DataState<StudentProfile?>> = repository.observeProfile()
         .map<StudentProfile?, DataState<StudentProfile?>> { DataState.Success(it) }
         .catch { e ->
-            val root = e.unwrapFirestoreErrorOrRethrow()
-            emit(DataState.Error(root.message ?: "Failed to load profile"))
+            if (e is CancellationException) throw e
+            emit(DataState.Error(e.message ?: "Failed to load profile"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DataState.Loading)
 
     val chaptersState: StateFlow<DataState<List<ChapterRecord>>> = repository.observeChapters()
         .map<List<ChapterRecord>, DataState<List<ChapterRecord>>> { DataState.Success(it) }
         .catch { e ->
-            val root = e.unwrapFirestoreErrorOrRethrow()
-            emit(DataState.Error(root.message ?: "Failed to load chapters"))
+            if (e is CancellationException) throw e
+            emit(DataState.Error(e.message ?: "Failed to load chapters"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DataState.Loading)
 
     val worksheetsState: StateFlow<DataState<List<WorksheetRecord>>> = repository.observeWorksheets()
         .map<List<WorksheetRecord>, DataState<List<WorksheetRecord>>> { DataState.Success(it) }
         .catch { e ->
-            val root = e.unwrapFirestoreErrorOrRethrow()
-            emit(DataState.Error(root.message ?: "Failed to load worksheets"))
+            if (e is CancellationException) throw e
+            emit(DataState.Error(e.message ?: "Failed to load worksheets"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DataState.Loading)
 
     val attemptsState: StateFlow<DataState<List<TestAttemptRecord>>> = repository.observeTestAttempts()
         .map<List<TestAttemptRecord>, DataState<List<TestAttemptRecord>>> { DataState.Success(it) }
         .catch { e ->
-            val root = e.unwrapFirestoreErrorOrRethrow()
-            emit(DataState.Error(root.message ?: "Failed to load test history"))
+            if (e is CancellationException) throw e
+            emit(DataState.Error(e.message ?: "Failed to load test history"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DataState.Loading)
 
     val conversationsState: StateFlow<DataState<List<TutorConversationRecord>>> = repository.observeConversations()
         .map<List<TutorConversationRecord>, DataState<List<TutorConversationRecord>>> { DataState.Success(it) }
         .catch { e ->
-            val root = e.unwrapFirestoreErrorOrRethrow()
-            emit(DataState.Error(root.message ?: "Failed to load conversations"))
+            if (e is CancellationException) throw e
+            emit(DataState.Error(e.message ?: "Failed to load conversations"))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), DataState.Loading)
 
@@ -449,7 +441,12 @@ class StudyLensViewModel(
         if (already != null) {
             if (chapter.language != language) {
                 viewModelScope.launch {
-                    repository.updateChapterFields(chapter.id, mapOf("language" to language))
+                    repository.updateChapterLanguageAndExplanation(
+                        chapterId = chapter.id,
+                        language = language,
+                        explanationEn = chapter.explanationEn,
+                        explanationHi = chapter.explanationHi,
+                    )
                 }
             }
             return
@@ -458,10 +455,11 @@ class StudyLensViewModel(
             _chapterBusy.value = "Translating explanation to $language..."
             try {
                 val exp = explanationEngine.generateExplanation(chapter, currentProfile(), language)
-                val key = if (language == "Hinglish") "explanationHi" else "explanationEn"
-                repository.updateChapterFields(
-                    chapter.id,
-                    mapOf(key to repository.explanationToMap(exp), "language" to language)
+                repository.updateChapterLanguageAndExplanation(
+                    chapterId = chapter.id,
+                    language = language,
+                    explanationEn = if (language == "English") exp else chapter.explanationEn,
+                    explanationHi = if (language == "Hinglish") exp else chapter.explanationHi,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -478,10 +476,7 @@ class StudyLensViewModel(
             _chapterBusy.value = "Generating visual diagrams..."
             try {
                 val diagrams = diagramEngine.generateDiagrams(chapter, currentProfile())
-                repository.updateChapterFields(
-                    chapter.id,
-                    mapOf("diagrams" to diagrams.map(repository::diagramToMap))
-                )
+                repository.updateChapterDiagrams(chapter.id, diagrams)
                 _toastMessage.value = "Generated ${diagrams.size} visual diagram(s)."
             } catch (e: CancellationException) {
                 throw e
@@ -498,10 +493,7 @@ class StudyLensViewModel(
             _chapterBusy.value = "Mapping chapter blueprint..."
             try {
                 val bp = blueprintEngine.generateBlueprint(chapter, currentProfile())
-                repository.updateChapterFields(
-                    chapter.id,
-                    mapOf("blueprint" to repository.blueprintToMap(bp))
-                )
+                repository.updateChapterBlueprint(chapter.id, bp)
                 _toastMessage.value = "Blueprint updated!"
             } catch (e: CancellationException) {
                 throw e
@@ -520,13 +512,11 @@ class StudyLensViewModel(
         val conceptScore = ((current.size.toFloat() / total.toFloat()) * 60f).toInt().coerceIn(0, 60)
         val newMastery = maxOf(chapter.masteryPercent, 15 + conceptScore).coerceIn(0, 100)
         viewModelScope.launch {
-            repository.updateChapterFields(
-                chapter.id,
-                mapOf(
-                    "understoodConcepts" to current.toList().take(120),
-                    "masteryPercent" to newMastery,
-                    "completed" to (newMastery >= 85)
-                )
+            repository.updateChapterProgress(
+                chapterId = chapter.id,
+                understoodConcepts = current.toList(),
+                masteryPercent = newMastery,
+                completed = newMastery >= 85,
             )
         }
     }
@@ -662,9 +652,10 @@ class StudyLensViewModel(
                 val savedAttempt = attempt.copy(id = savedId)
                 // Update chapter mastery smoothly
                 val updatedMastery = ((chapter.masteryPercent * 0.4f) + (scorePct * 0.6f)).toInt().coerceIn(0, 100)
-                repository.updateChapterFields(
-                    chapter.id,
-                    mapOf("masteryPercent" to updatedMastery, "completed" to (updatedMastery >= 80))
+                repository.updateChapterMastery(
+                    chapterId = chapter.id,
+                    masteryPercent = updatedMastery,
+                    completed = updatedMastery >= 80,
                 )
                 _assessment.update { it.copy(isEvaluating = false, latestAttempt = savedAttempt) }
                 onEvaluated(savedAttempt)

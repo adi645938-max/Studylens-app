@@ -1,514 +1,339 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
-import com.example.core.OperationType
-import com.example.core.handleFirestoreError
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
-class StudyLensRepository(private val db: FirebaseFirestore) {
+class StudyLensRepository(private val dao: StudyLensDao) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        StudyLensDatabase.getInstance(context).studyLensDao()
     )
 
-    private val auth = Firebase.auth
-
-    private fun requireUserId(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("Please sign in with Google to continue.")
-    }
-
-    private fun userRoot(uid: String) = db.collection("users").document(uid)
-
-    private fun <T> Flow<T>.logFirestoreErrors(
-        uid: String,
-        operation: OperationType,
-        path: String
-    ): Flow<T> = catch { error ->
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val ex = firestoreError ?: (error as? Exception)
-        if (ex != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(ex, operation, path)
-        }
-        throw error
-    }
-
     // --- Profile ---
-    fun observeProfile(): Flow<StudentProfile?> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/profile/main"
-        emitAll(
-            userRoot(uid).collection("profile").document("main")
-                .snapshots()
-                .map { snap ->
-                    if (!snap.exists()) null
-                    else snap.toObject(
-                        StudentProfile::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.GET, path)
-        )
-    }
+    fun observeProfile(): Flow<StudentProfile?> =
+        dao.observeProfile().map { it?.toDomain() }
 
-    suspend fun saveProfile(profile: StudentProfile): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/profile/main"
-        return try {
-            val uid = requireUserId()
-            val ref = userRoot(uid).collection("profile").document("main")
-            path = ref.path
-            val existing = ref.get().await()
-            val cleanName = profile.name.trim().take(80).ifEmpty { "Student" }
-            val cleanAge = profile.age.coerceIn(5, 25)
-            val cleanSubjects = profile.subjects.take(15)
-            if (existing.exists()) {
-                val updateMap = mapOf(
-                    "name" to cleanName,
-                    "age" to cleanAge,
-                    "gradeLevel" to profile.gradeLevel.take(30),
-                    "academicBand" to profile.academicBand,
-                    "board" to profile.board,
-                    "subjects" to cleanSubjects,
-                    "preferredLanguage" to profile.preferredLanguage,
-                    "difficultyPreference" to profile.difficultyPreference,
-                    "onboardingDone" to true,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-                ref.update(updateMap).await()
-            } else {
-                val createMap = mapOf(
-                    "userId" to uid,
-                    "name" to cleanName,
-                    "age" to cleanAge,
-                    "gradeLevel" to profile.gradeLevel.take(30),
-                    "academicBand" to profile.academicBand,
-                    "board" to profile.board,
-                    "subjects" to cleanSubjects,
-                    "preferredLanguage" to profile.preferredLanguage,
-                    "difficultyPreference" to profile.difficultyPreference,
-                    "onboardingDone" to true,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-                ref.set(createMap).await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
+    suspend fun saveProfile(profile: StudentProfile): Result<Unit> = runCatchingSuspend {
+        val now = System.currentTimeMillis()
+        val existing = dao.getProfileOnce()
+        val entity = ProfileEntity(
+            id = "main",
+            userId = LOCAL_STUDENT_ID,
+            name = profile.name.trim().take(80).ifEmpty { "Student" },
+            age = profile.age.coerceIn(5, 25),
+            gradeLevel = profile.gradeLevel.take(30).ifEmpty { "Class 9" },
+            academicBand = profile.academicBand.ifBlank { AcademicCatalog.bandForGrade(profile.gradeLevel) },
+            board = profile.board.ifBlank { "CBSE" },
+            subjectsJson = StudyLensJsonCodec.encodeStringList(profile.subjects.take(15)),
+            preferredLanguage = if (profile.preferredLanguage == "Hinglish") "Hinglish" else "English",
+            difficultyPreference = profile.difficultyPreference.ifBlank { "Medium" },
+            onboardingDone = true,
+            createdAtMs = existing?.createdAtMs?.takeIf { it > 0L } ?: now,
+            updatedAtMs = now,
+        )
+        dao.upsertProfile(entity)
     }
 
     // --- Chapters ---
-    fun observeChapters(): Flow<List<ChapterRecord>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/chapters"
-        emitAll(
-            userRoot(uid).collection("chapters")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        ChapterRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
+    fun observeChapters(): Flow<List<ChapterRecord>> =
+        dao.observeChapters().map { list -> list.map { it.toDomain() } }
+
+    suspend fun createChapter(chapter: ChapterRecord): Result<String> = runCatchingSuspend {
+        val now = System.currentTimeMillis()
+        val id = chapter.id.ifBlank { UUID.randomUUID().toString() }
+        val entity = ChapterEntity(
+            id = id,
+            userId = LOCAL_STUDENT_ID,
+            title = chapter.title.trim().take(180).ifEmpty { "Untitled Chapter" },
+            subject = chapter.subject.trim().take(60).ifEmpty { "General" },
+            gradeLevel = chapter.gradeLevel.take(30).ifEmpty { "Class 9" },
+            board = chapter.board.take(40).ifEmpty { "CBSE" },
+            language = if (chapter.language == "Hinglish") "Hinglish" else "English",
+            pageCount = chapter.pageCount.coerceIn(1, 30),
+            status = chapter.status,
+            qualityWarning = chapter.qualityWarning.take(1500),
+            missingPageHint = chapter.missingPageHint.take(1500),
+            saved = chapter.saved,
+            completed = chapter.completed,
+            masteryPercent = chapter.masteryPercent.coerceIn(0, 100),
+            extractedText = chapter.extractedText.take(60000),
+            extractedEquationsJson = StudyLensJsonCodec.encodeStringList(chapter.extractedEquations.take(80)),
+            extractedTablesJson = StudyLensJsonCodec.encodeStringList(chapter.extractedTables.take(30)),
+            extractedHeadingsJson = StudyLensJsonCodec.encodeStringList(chapter.extractedHeadings.take(60)),
+            explanationEnJson = StudyLensJsonCodec.encodeExplanation(chapter.explanationEn),
+            explanationHiJson = StudyLensJsonCodec.encodeExplanation(chapter.explanationHi),
+            keyIdeasJson = StudyLensJsonCodec.encodeKeyIdeas(chapter.keyIdeas),
+            diagramsJson = StudyLensJsonCodec.encodeDiagrams(chapter.diagrams.take(12)),
+            blueprintJson = StudyLensJsonCodec.encodeBlueprint(chapter.blueprint),
+            understoodConceptsJson = StudyLensJsonCodec.encodeStringList(chapter.understoodConcepts.take(120)),
+            createdAtMs = chapter.createdAtMs.takeIf { it > 0L } ?: now,
+            updatedAtMs = now,
+        )
+        dao.upsertChapter(entity)
+        id
+    }
+
+    suspend fun updateChapterLanguageAndExplanation(
+        chapterId: String,
+        language: String,
+        explanationEn: ChapterExplanation?,
+        explanationHi: ChapterExplanation?,
+    ): Result<Unit> = runCatchingSuspend {
+        val cleanLang = if (language == "Hinglish") "Hinglish" else "English"
+        dao.updateChapterExplanation(
+            chapterId = chapterId,
+            language = cleanLang,
+            explanationEnJson = StudyLensJsonCodec.encodeExplanation(explanationEn),
+            explanationHiJson = StudyLensJsonCodec.encodeExplanation(explanationHi),
+            updatedAtMs = System.currentTimeMillis(),
         )
     }
 
-    suspend fun createChapter(chapter: ChapterRecord): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/chapters"
-        return try {
-            val uid = requireUserId()
-            val ref = userRoot(uid).collection("chapters").document()
-            path = ref.path
-            val payload = mutableMapOf<String, Any?>(
-                "userId" to uid,
-                "title" to chapter.title.trim().take(180).ifEmpty { "Untitled Chapter" },
-                "subject" to chapter.subject.trim().take(60).ifEmpty { "General" },
-                "gradeLevel" to chapter.gradeLevel.take(30).ifEmpty { "Class 9" },
-                "board" to chapter.board.take(40).ifEmpty { "CBSE" },
-                "language" to if (chapter.language == "Hinglish") "Hinglish" else "English",
-                "pageCount" to chapter.pageCount.coerceIn(1, 30),
-                "status" to chapter.status,
-                "qualityWarning" to chapter.qualityWarning.take(1500).ifBlank { null },
-                "missingPageHint" to chapter.missingPageHint.take(1500).ifBlank { null },
-                "saved" to chapter.saved,
-                "completed" to chapter.completed,
-                "masteryPercent" to chapter.masteryPercent.coerceIn(0, 100),
-                "extractedText" to chapter.extractedText.take(60000),
-                "extractedEquations" to chapter.extractedEquations.take(80),
-                "extractedTables" to chapter.extractedTables.take(30),
-                "extractedHeadings" to chapter.extractedHeadings.take(60),
-                "explanationEn" to chapter.explanationEn?.let(::explanationToMap),
-                "explanationHi" to chapter.explanationHi?.let(::explanationToMap),
-                "keyIdeas" to chapter.keyIdeas?.let(::keyIdeasToMap),
-                "diagrams" to if (chapter.diagrams.isNotEmpty()) chapter.diagrams.take(12).map(::diagramToMap) else null,
-                "blueprint" to chapter.blueprint?.let(::blueprintToMap),
-                "understoodConcepts" to chapter.understoodConcepts.take(120),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ).filterValues { it != null }
-            ref.set(payload).await()
-            Result.success(ref.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun updateChapterFields(
+    suspend fun updateChapterDiagrams(
         chapterId: String,
-        updates: Map<String, Any>
-    ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/chapters/$chapterId"
-        return try {
-            val uid = requireUserId()
-            require(chapterId.isNotBlank()) { "Chapter ID required" }
-            val ref = userRoot(uid).collection("chapters").document(chapterId)
-            path = ref.path
-            val finalMap = updates.toMutableMap()
-            finalMap["updatedAt"] = FieldValue.serverTimestamp()
-            ref.update(finalMap).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
+        diagrams: List<EducationalDiagram>,
+    ): Result<Unit> = runCatchingSuspend {
+        dao.updateChapterDiagrams(
+            chapterId = chapterId,
+            diagramsJson = StudyLensJsonCodec.encodeDiagrams(diagrams.take(12)),
+            updatedAtMs = System.currentTimeMillis(),
+        )
     }
 
-    suspend fun toggleChapterSaved(chapterId: String, saved: Boolean): Result<Unit> =
-        updateChapterFields(chapterId, mapOf("saved" to saved))
+    suspend fun updateChapterBlueprint(
+        chapterId: String,
+        blueprint: ChapterBlueprint?,
+    ): Result<Unit> = runCatchingSuspend {
+        dao.updateChapterBlueprint(
+            chapterId = chapterId,
+            blueprintJson = StudyLensJsonCodec.encodeBlueprint(blueprint),
+            updatedAtMs = System.currentTimeMillis(),
+        )
+    }
 
-    suspend fun toggleChapterCompleted(chapterId: String, completed: Boolean): Result<Unit> =
-        updateChapterFields(chapterId, mapOf("completed" to completed))
+    suspend fun updateChapterProgress(
+        chapterId: String,
+        understoodConcepts: List<String>,
+        masteryPercent: Int,
+        completed: Boolean,
+    ): Result<Unit> = runCatchingSuspend {
+        dao.updateChapterProgress(
+            chapterId = chapterId,
+            understoodJson = StudyLensJsonCodec.encodeStringList(understoodConcepts.take(120)),
+            masteryPercent = masteryPercent.coerceIn(0, 100),
+            completed = completed,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+    }
 
-    suspend fun deleteChapter(chapterId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/chapters/$chapterId"
-        return try {
-            val uid = requireUserId()
-            val ref = userRoot(uid).collection("chapters").document(chapterId)
-            path = ref.path
-            ref.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
+    suspend fun updateChapterMastery(
+        chapterId: String,
+        masteryPercent: Int,
+        completed: Boolean,
+    ): Result<Unit> = runCatchingSuspend {
+        dao.updateChapterMastery(
+            chapterId = chapterId,
+            masteryPercent = masteryPercent.coerceIn(0, 100),
+            completed = completed,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun toggleChapterSaved(chapterId: String, saved: Boolean): Result<Unit> = runCatchingSuspend {
+        dao.updateChapterSaved(chapterId, saved, System.currentTimeMillis())
+    }
+
+    suspend fun toggleChapterCompleted(chapterId: String, completed: Boolean): Result<Unit> = runCatchingSuspend {
+        dao.updateChapterCompleted(chapterId, completed, System.currentTimeMillis())
+    }
+
+    suspend fun deleteChapter(chapterId: String): Result<Unit> = runCatchingSuspend {
+        dao.deleteChapterById(chapterId)
     }
 
     // --- Worksheets ---
-    fun observeWorksheets(): Flow<List<WorksheetRecord>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/worksheets"
-        emitAll(
-            userRoot(uid).collection("worksheets")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        WorksheetRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
-    }
+    fun observeWorksheets(): Flow<List<WorksheetRecord>> =
+        dao.observeWorksheets().map { list -> list.map { it.toDomain() } }
 
-    suspend fun saveWorksheet(ws: WorksheetRecord): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/worksheets"
-        return try {
-            val uid = requireUserId()
-            val ref = userRoot(uid).collection("worksheets").document()
-            path = ref.path
-            val payload = mapOf(
-                "userId" to uid,
-                "chapterId" to ws.chapterId,
-                "chapterTitle" to ws.chapterTitle.take(180).ifEmpty { "Chapter" },
-                "subject" to ws.subject.take(60).ifEmpty { "General" },
-                "difficulty" to ws.difficulty,
-                "questionCount" to ws.questions.size.coerceIn(1, 50),
-                "formats" to ws.formats.take(15).ifEmpty { listOf("Single MCQ") },
-                "questions" to ws.questions.take(50).map(::questionToMap),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            ref.set(payload).await()
-            Result.success(ref.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
+    suspend fun saveWorksheet(ws: WorksheetRecord): Result<String> = runCatchingSuspend {
+        val now = System.currentTimeMillis()
+        val id = ws.id.ifBlank { UUID.randomUUID().toString() }
+        val cleanQuestions = ws.questions.take(50)
+        val entity = WorksheetEntity(
+            id = id,
+            userId = LOCAL_STUDENT_ID,
+            chapterId = ws.chapterId,
+            chapterTitle = ws.chapterTitle.take(180).ifEmpty { "Chapter" },
+            subject = ws.subject.take(60).ifEmpty { "General" },
+            difficulty = ws.difficulty,
+            questionCount = cleanQuestions.size.coerceIn(1, 50),
+            formatsJson = StudyLensJsonCodec.encodeStringList(ws.formats.take(15).ifEmpty { listOf("Single MCQ") }),
+            questionsJson = StudyLensJsonCodec.encodeQuestions(cleanQuestions),
+            createdAtMs = ws.createdAtMs.takeIf { it > 0L } ?: now,
+            updatedAtMs = now,
+        )
+        dao.upsertWorksheet(entity)
+        id
     }
 
     // --- Test Attempts ---
-    fun observeTestAttempts(): Flow<List<TestAttemptRecord>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/testAttempts"
-        emitAll(
-            userRoot(uid).collection("testAttempts")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        TestAttemptRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
-        )
-    }
+    fun observeTestAttempts(): Flow<List<TestAttemptRecord>> =
+        dao.observeTestAttempts().map { list -> list.map { it.toDomain() } }
 
-    suspend fun saveTestAttempt(attempt: TestAttemptRecord): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/testAttempts"
-        return try {
-            val uid = requireUserId()
-            val ref = userRoot(uid).collection("testAttempts").document()
-            path = ref.path
-            val payload = mapOf(
-                "userId" to uid,
-                "chapterId" to attempt.chapterId,
-                "chapterTitle" to attempt.chapterTitle.take(180).ifEmpty { "Chapter" },
-                "subject" to attempt.subject.take(60).ifEmpty { "General" },
-                "worksheetId" to attempt.worksheetId.take(128),
-                "mode" to if (attempt.mode == "worksheet") "worksheet" else "mcq_test",
-                "totalQuestions" to attempt.totalQuestions.coerceIn(1, 50),
-                "correctCount" to attempt.correctCount.coerceIn(0, 50),
-                "incorrectCount" to attempt.incorrectCount.coerceIn(0, 50),
-                "unattemptedCount" to attempt.unattemptedCount.coerceIn(0, 50),
-                "scorePercent" to attempt.scorePercent.coerceIn(0, 100),
-                "elapsedSeconds" to attempt.elapsedSeconds.coerceIn(0, 36000),
-                "topicScores" to attempt.topicScores,
-                "weakTopics" to attempt.weakTopics.take(30),
-                "evaluations" to attempt.evaluations.take(50).map(::evaluationToMap),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            ref.set(payload).await()
-            Result.success(ref.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
+    suspend fun saveTestAttempt(attempt: TestAttemptRecord): Result<String> = runCatchingSuspend {
+        val now = System.currentTimeMillis()
+        val id = attempt.id.ifBlank { UUID.randomUUID().toString() }
+        val entity = TestAttemptEntity(
+            id = id,
+            userId = LOCAL_STUDENT_ID,
+            chapterId = attempt.chapterId,
+            chapterTitle = attempt.chapterTitle.take(180).ifEmpty { "Chapter" },
+            subject = attempt.subject.take(60).ifEmpty { "General" },
+            worksheetId = attempt.worksheetId.take(128),
+            mode = if (attempt.mode == "worksheet") "worksheet" else "mcq_test",
+            totalQuestions = attempt.totalQuestions.coerceIn(1, 50),
+            correctCount = attempt.correctCount.coerceIn(0, 50),
+            incorrectCount = attempt.incorrectCount.coerceIn(0, 50),
+            unattemptedCount = attempt.unattemptedCount.coerceIn(0, 50),
+            scorePercent = attempt.scorePercent.coerceIn(0, 100),
+            elapsedSeconds = attempt.elapsedSeconds.coerceIn(0, 36000),
+            topicScoresJson = StudyLensJsonCodec.encodeIntMap(attempt.topicScores),
+            weakTopicsJson = StudyLensJsonCodec.encodeStringList(attempt.weakTopics.take(30)),
+            evaluationsJson = StudyLensJsonCodec.encodeEvaluations(attempt.evaluations.take(50)),
+            createdAtMs = attempt.createdAtMs.takeIf { it > 0L } ?: now,
+            updatedAtMs = now,
+        )
+        dao.upsertTestAttempt(entity)
+        id
     }
 
     // --- Tutor Conversations ---
-    fun observeConversations(): Flow<List<TutorConversationRecord>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/conversations"
-        emitAll(
-            userRoot(uid).collection("conversations")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        TutorConversationRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .logFirestoreErrors(uid, OperationType.LIST, path)
+    fun observeConversations(): Flow<List<TutorConversationRecord>> =
+        dao.observeConversations().map { list -> list.map { it.toDomain() } }
+
+    suspend fun saveConversation(conv: TutorConversationRecord): Result<String> = runCatchingSuspend {
+        val now = System.currentTimeMillis()
+        val id = conv.id.ifBlank { UUID.randomUUID().toString() }
+        val existing = if (conv.id.isNotBlank()) dao.getConversationById(conv.id) else null
+        val entity = TutorConversationEntity(
+            id = id,
+            userId = LOCAL_STUDENT_ID,
+            chapterId = conv.chapterId.take(128),
+            chapterTitle = conv.chapterTitle.take(180).ifEmpty { existing?.chapterTitle ?: "Chapter" },
+            topicName = conv.topicName.take(160).ifEmpty { existing?.topicName ?: "General" },
+            mode = conv.mode,
+            messagesJson = StudyLensJsonCodec.encodeMessages(
+                conv.messages.takeLast(80).map { it.copy(text = it.text.take(6000)) }
+            ),
+            createdAtMs = existing?.createdAtMs?.takeIf { it > 0L } ?: now,
+            updatedAtMs = now,
         )
+        dao.upsertConversation(entity)
+        id
     }
 
-    suspend fun saveConversation(conv: TutorConversationRecord): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauth"}/conversations"
+    private suspend inline fun <T> runCatchingSuspend(block: () -> T): Result<T> {
         return try {
-            val uid = requireUserId()
-            val col = userRoot(uid).collection("conversations")
-            if (conv.id.isNotBlank()) {
-                val ref = col.document(conv.id)
-                path = ref.path
-                val snap = ref.get().await()
-                if (snap.exists()) {
-                    ref.update(
-                        mapOf(
-                            "mode" to conv.mode,
-                            "messages" to conv.messages.takeLast(80).map {
-                                mapOf(
-                                    "role" to it.role,
-                                    "text" to it.text.take(6000),
-                                    "timestampMs" to it.timestampMs,
-                                )
-                            },
-                            "updatedAt" to FieldValue.serverTimestamp(),
-                        )
-                    ).await()
-                    return Result.success(conv.id)
-                }
-            }
-            val ref = col.document()
-            path = ref.path
-            val payload = mapOf(
-                "userId" to uid,
-                "chapterId" to conv.chapterId.take(128),
-                "chapterTitle" to conv.chapterTitle.take(180).ifEmpty { "Chapter" },
-                "topicName" to conv.topicName.take(160).ifEmpty { "General" },
-                "mode" to conv.mode,
-                "messages" to conv.messages.takeLast(80).map {
-                    mapOf(
-                        "role" to it.role,
-                        "text" to it.text.take(6000),
-                        "timestampMs" to it.timestampMs,
-                    )
-                },
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            ref.set(payload).await()
-            Result.success(ref.id)
+            Result.success(block())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
-    // --- Serialization helpers matching Firestore Maps cleanly ---
-    fun explanationToMap(e: ChapterExplanation): Map<String, Any> = mapOf(
-        "introduction" to e.introduction,
-        "learningObjectives" to e.learningObjectives,
-        "topics" to e.topics.map {
-            mapOf(
-                "heading" to it.heading,
-                "summary" to it.summary,
-                "whyItHappens" to it.whyItHappens,
-                "stepByStep" to it.stepByStep,
-                "examTip" to it.examTip,
-            )
-        },
-        "definitions" to e.definitions.map {
-            mapOf(
-                "term" to it.term,
-                "meaning" to it.meaning,
-                "simpleExample" to it.simpleExample,
-            )
-        },
-        "conceptualBreakdown" to e.conceptualBreakdown,
-        "realLifeExamples" to e.realLifeExamples,
-        "reasoningPoints" to e.reasoningPoints,
-        "importantFacts" to e.importantFacts,
-        "misconceptions" to e.misconceptions,
-        "conclusion" to e.conclusion,
+    private fun ProfileEntity.toDomain(): StudentProfile = StudentProfile(
+        id = id,
+        userId = userId,
+        name = name,
+        age = age,
+        gradeLevel = gradeLevel,
+        academicBand = academicBand,
+        board = board,
+        subjects = StudyLensJsonCodec.decodeStringList(subjectsJson).ifEmpty { listOf("Science", "Mathematics") },
+        preferredLanguage = preferredLanguage,
+        difficultyPreference = difficultyPreference,
+        onboardingDone = onboardingDone,
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs,
     )
 
-    fun keyIdeasToMap(k: KeyIdeasSection): Map<String, Any> = mapOf(
-        "essentialConcepts" to k.essentialConcepts,
-        "supportingConcepts" to k.supportingConcepts,
-        "additionalKnowledge" to k.additionalKnowledge,
-        "definitions" to k.definitions.map {
-            mapOf("term" to it.term, "meaning" to it.meaning, "simpleExample" to it.simpleExample)
-        },
-        "formulas" to k.formulas.map {
-            mapOf("name" to it.name, "expression" to it.expression, "unitsOrNote" to it.unitsOrNote)
-        },
-        "datesAndFacts" to k.datesAndFacts,
-        "confusedConcepts" to k.confusedConcepts.map {
-            mapOf("conceptA" to it.conceptA, "conceptB" to it.conceptB, "keyDifference" to it.keyDifference)
-        },
-        "qaPoints" to k.qaPoints.map {
-            mapOf("question" to it.question, "answerPoints" to it.answerPoints)
-        },
-        "revisionNotes" to k.revisionNotes,
+    private fun ChapterEntity.toDomain(): ChapterRecord = ChapterRecord(
+        id = id,
+        userId = userId,
+        title = title,
+        subject = subject,
+        gradeLevel = gradeLevel,
+        board = board,
+        language = language,
+        pageCount = pageCount,
+        status = status,
+        qualityWarning = qualityWarning,
+        missingPageHint = missingPageHint,
+        saved = saved,
+        completed = completed,
+        masteryPercent = masteryPercent,
+        extractedText = extractedText,
+        extractedEquations = StudyLensJsonCodec.decodeStringList(extractedEquationsJson),
+        extractedTables = StudyLensJsonCodec.decodeStringList(extractedTablesJson),
+        extractedHeadings = StudyLensJsonCodec.decodeStringList(extractedHeadingsJson),
+        explanationEn = StudyLensJsonCodec.decodeExplanation(explanationEnJson),
+        explanationHi = StudyLensJsonCodec.decodeExplanation(explanationHiJson),
+        keyIdeas = StudyLensJsonCodec.decodeKeyIdeas(keyIdeasJson),
+        diagrams = StudyLensJsonCodec.decodeDiagrams(diagramsJson),
+        blueprint = StudyLensJsonCodec.decodeBlueprint(blueprintJson),
+        understoodConcepts = StudyLensJsonCodec.decodeStringList(understoodConceptsJson),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs,
     )
 
-    fun diagramToMap(d: EducationalDiagram): Map<String, Any> = mapOf(
-        "diagramId" to d.diagramId,
-        "title" to d.title,
-        "conceptName" to d.conceptName,
-        "diagramType" to d.diagramType,
-        "caption" to d.caption,
-        "examTip" to d.examTip,
-        "nodes" to d.nodes.map {
-            mapOf(
-                "id" to it.id,
-                "label" to it.label,
-                "detail" to it.detail,
-                "xPercent" to it.xPercent.toDouble(),
-                "yPercent" to it.yPercent.toDouble(),
-                "shape" to it.shape,
-            )
-        },
-        "connections" to d.connections.map {
-            mapOf("fromId" to it.fromId, "toId" to it.toId, "label" to it.label)
-        },
+    private fun WorksheetEntity.toDomain(): WorksheetRecord = WorksheetRecord(
+        id = id,
+        userId = userId,
+        chapterId = chapterId,
+        chapterTitle = chapterTitle,
+        subject = subject,
+        difficulty = difficulty,
+        questionCount = questionCount,
+        formats = StudyLensJsonCodec.decodeStringList(formatsJson),
+        questions = StudyLensJsonCodec.decodeQuestions(questionsJson),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs,
     )
 
-    fun blueprintToMap(b: ChapterBlueprint): Map<String, Any> = mapOf(
-        "centralTopic" to b.centralTopic,
-        "overview" to b.overview,
-        "branches" to b.branches.map {
-            mapOf(
-                "branchId" to it.branchId,
-                "title" to it.title,
-                "summary" to it.summary,
-                "keyConcepts" to it.keyConcepts,
-                "definitions" to it.definitions,
-                "formulas" to it.formulas,
-                "examples" to it.examples,
-                "connections" to it.connections,
-                "examImportant" to it.examImportant,
-            )
-        },
+    private fun TestAttemptEntity.toDomain(): TestAttemptRecord = TestAttemptRecord(
+        id = id,
+        userId = userId,
+        chapterId = chapterId,
+        chapterTitle = chapterTitle,
+        subject = subject,
+        worksheetId = worksheetId,
+        mode = mode,
+        totalQuestions = totalQuestions,
+        correctCount = correctCount,
+        incorrectCount = incorrectCount,
+        unattemptedCount = unattemptedCount,
+        scorePercent = scorePercent,
+        elapsedSeconds = elapsedSeconds,
+        topicScores = StudyLensJsonCodec.decodeIntMap(topicScoresJson),
+        weakTopics = StudyLensJsonCodec.decodeStringList(weakTopicsJson),
+        evaluations = StudyLensJsonCodec.decodeEvaluations(evaluationsJson),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs,
     )
 
-    private fun questionToMap(q: WorksheetQuestion): Map<String, Any> = mapOf(
-        "questionId" to q.questionId,
-        "format" to q.format,
-        "topic" to q.topic,
-        "prompt" to q.prompt,
-        "options" to q.options,
-        "correctAnswer" to q.correctAnswer,
-        "correctIndices" to q.correctIndices,
-        "explanation" to q.explanation,
-        "marks" to q.marks,
-        "hint" to q.hint,
-    )
-
-    private fun evaluationToMap(e: AnswerEvaluation): Map<String, Any> = mapOf(
-        "questionId" to e.questionId,
-        "prompt" to e.prompt,
-        "topic" to e.topic,
-        "format" to e.format,
-        "studentAnswer" to e.studentAnswer,
-        "idealAnswer" to e.idealAnswer,
-        "status" to e.status,
-        "scoreEarned" to e.scoreEarned,
-        "maxMarks" to e.maxMarks,
-        "missingConcepts" to e.missingConcepts,
-        "feedback" to e.feedback,
+    private fun TutorConversationEntity.toDomain(): TutorConversationRecord = TutorConversationRecord(
+        id = id,
+        userId = userId,
+        chapterId = chapterId,
+        chapterTitle = chapterTitle,
+        topicName = topicName,
+        mode = mode,
+        messages = StudyLensJsonCodec.decodeMessages(messagesJson),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs,
     )
 }

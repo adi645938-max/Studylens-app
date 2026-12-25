@@ -34,27 +34,22 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.configureAppCheck
-import com.example.core.performSignOut
 import com.example.data.StudentProfile
 import com.example.data.StudyLensRepository
 import com.example.ui.components.ErrorBanner
@@ -69,15 +64,11 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudentProfileScreen
 import com.example.ui.screens.TestResultsScreen
 import com.example.ui.screens.UnderstandingModeScreen
-import com.example.ui.screens.WelcomeAuthScreen
 import com.example.ui.screens.WorksheetGeneratorScreen
 import com.example.ui.screens.WorksheetSolveScreen
 import com.example.ui.theme.StudyLensTheme
 import com.example.viewmodel.DataState
 import com.example.viewmodel.StudyLensViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 private enum class OverlayScreen {
     NONE,
@@ -100,62 +91,30 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-            DisposableEffect(Unit) {
-                val listener = FirebaseAuth.AuthStateListener { auth ->
-                    currentUser = auth.currentUser
-                }
-                Firebase.auth.addAuthStateListener(listener)
-                onDispose { Firebase.auth.removeAuthStateListener(listener) }
-            }
-
-            if (currentUser == null) {
-                StudyLensTheme {
-                    WelcomeAuthScreen(
-                        onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-                    )
-                }
-            } else {
-                val uid = currentUser!!.uid
-                key(uid) {
-                    val context = LocalContext.current
-                    val vm: StudyLensViewModel = viewModel(
-                        key = uid,
-                        factory = viewModelFactory {
-                            initializer {
-                                StudyLensViewModel(
-                                    repository = StudyLensRepository(context),
-                                    userId = uid
-                                )
-                            }
-                        }
-                    )
-                    val darkOverride by vm.darkMode.collectAsStateWithLifecycle()
-                    val useDark = darkOverride ?: isSystemInDarkTheme()
-                    StudyLensTheme(darkTheme = useDark) {
-                        StudyLensAuthenticatedApp(
-                            vm = vm,
-                            userEmail = currentUser?.email.orEmpty(),
-                            userDisplayName = currentUser?.displayName.orEmpty(),
-                            onSignedOut = { currentUser = null }
+            val context = LocalContext.current
+            val vm: StudyLensViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        StudyLensViewModel(
+                            repository = StudyLensRepository(context)
                         )
                     }
                 }
+            )
+            val darkOverride by vm.darkMode.collectAsStateWithLifecycle()
+            val useDark = darkOverride ?: isSystemInDarkTheme()
+            StudyLensTheme(darkTheme = useDark) {
+                StudyLensAppContent(vm = vm)
             }
         }
     }
 }
 
 @Composable
-private fun StudyLensAuthenticatedApp(
+private fun StudyLensAppContent(
     vm: StudyLensViewModel,
-    userEmail: String,
-    userDisplayName: String,
-    onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val profileState by vm.profileState.collectAsStateWithLifecycle()
@@ -207,8 +166,8 @@ private fun StudyLensAuthenticatedApp(
             val existingProfile = ps.data
             if (existingProfile == null || !existingProfile.onboardingDone) {
                 StudentProfileScreen(
-                    initialProfile = existingProfile ?: StudentProfile(name = userDisplayName),
-                    defaultName = userDisplayName,
+                    initialProfile = existingProfile ?: StudentProfile(),
+                    defaultName = "",
                     isOnboarding = true,
                     onSave = { updated -> vm.saveProfile(updated) }
                 )
@@ -251,7 +210,7 @@ private fun StudyLensAuthenticatedApp(
                 OverlayScreen.EDIT_PROFILE -> {
                     StudentProfileScreen(
                         initialProfile = existingProfile,
-                        defaultName = userDisplayName,
+                        defaultName = "",
                         isOnboarding = false,
                         onSave = { updated ->
                             vm.saveProfile(updated) { overlay = OverlayScreen.NONE }
@@ -490,16 +449,12 @@ private fun StudyLensAuthenticatedApp(
                                 )
                                 4 -> SettingsScreen(
                                     profile = existingProfile,
-                                    userEmail = userEmail,
                                     darkModeOverride = darkOverride,
                                     onDarkModeChange = { vm.setDarkMode(it) },
                                     onLanguageChange = { lang ->
                                         vm.saveProfile(existingProfile.copy(preferredLanguage = lang))
                                     },
                                     onEditProfile = { overlay = OverlayScreen.EDIT_PROFILE },
-                                    onSignOut = {
-                                        performSignOut(credentialManager, scope, onSignedOut)
-                                    }
                                 )
                             }
                         }
